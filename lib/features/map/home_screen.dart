@@ -40,16 +40,37 @@ class HomeScreen extends ConsumerWidget {
               child: _TopBar(strings: strings, locale: locale),
             ),
           ),
-          if (briefing != null)
-            Align(
+          briefing.when(
+            data: (briefing) => briefing == null
+                ? const SizedBox.shrink()
+                : Align(
+                    alignment: Alignment.bottomCenter,
+                    child: _SpotSheet(
+                      briefing: briefing,
+                      strings: strings,
+                      locale: locale,
+                      isVip: isVip,
+                    ),
+                  ),
+            loading: () => Align(
               alignment: Alignment.bottomCenter,
-              child: _SpotSheet(
-                briefing: briefing,
-                strings: strings,
-                locale: locale,
-                isVip: isVip,
+              child: _BriefingStatusSheet(
+                icon: Icons.sync,
+                title: strings.loadingConditions,
+                message: strings.loadingConditionsDetail,
               ),
             ),
+            error: (error, stackTrace) => Align(
+              alignment: Alignment.bottomCenter,
+              child: _BriefingStatusSheet(
+                icon: Icons.cloud_off,
+                title: strings.conditionsUnavailable,
+                message: strings.conditionsUnavailableDetail,
+                actionLabel: strings.retry,
+                onAction: () => ref.invalidate(briefingProvider),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -485,6 +506,86 @@ class _TopBar extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _BriefingStatusSheet extends StatelessWidget {
+  const _BriefingStatusSheet({
+    required this.icon,
+    required this.title,
+    required this.message,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      minimum: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xFFF6F8F7),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x24000000),
+              blurRadius: 26,
+              offset: Offset(0, -8),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primary.withValues(
+                    alpha: 0.12,
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(icon, color: Theme.of(context).colorScheme.primary),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      message,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodyMedium?.copyWith(color: Colors.black54),
+                    ),
+                  ],
+                ),
+              ),
+              if (actionLabel != null && onAction != null) ...[
+                const SizedBox(width: 12),
+                TextButton(onPressed: onAction, child: Text(actionLabel!)),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

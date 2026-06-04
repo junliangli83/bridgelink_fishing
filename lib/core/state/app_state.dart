@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/legacy.dart';
 
 import '../../data/mock_data.dart';
 import '../../data/models.dart';
+import '../../data/tide_repository.dart';
+import '../../data/weather_repository.dart';
+import '../../features/map/location_service.dart';
 import '../../features/prediction/scoring_engine.dart';
 
 class SpotBriefing {
@@ -22,18 +25,37 @@ class SpotBriefing {
 final localeProvider = StateProvider<AppLocale>((ref) => AppLocale.zh);
 final selectedSpotProvider = StateProvider<Spot?>((ref) => demoSpots.first);
 final vipProvider = StateProvider<bool>((ref) => false);
+final locationServiceProvider = Provider<LocationService>(
+  (ref) => const LocationService(),
+);
+final locationEnabledProvider = StateProvider<bool>((ref) => false);
+final locationFocusRequestProvider = StateProvider<int>((ref) => 0);
+final deviceLocationProvider = FutureProvider.autoDispose<DeviceLocation>((ref) {
+  ref.watch(locationFocusRequestProvider);
+  return ref.watch(locationServiceProvider).currentLocation();
+});
 final scoringEngineProvider = Provider<FishingScoringEngine>(
   (ref) => const FishingScoringEngine(),
 );
+final weatherRepositoryProvider = Provider<WeatherRepository>(
+  (ref) => const WeatherRepository(),
+);
+final tideRepositoryProvider = Provider<TideRepository>(
+  (ref) => const TideRepository(),
+);
 
-final briefingProvider = Provider<SpotBriefing?>((ref) {
+final briefingProvider = FutureProvider.autoDispose<SpotBriefing?>((ref) async {
   final spot = ref.watch(selectedSpotProvider);
   if (spot == null) return null;
-  final observation = observationFor(spot.id);
-  final tide = tideFor(spot.id);
-  final forecast = ref
-      .watch(scoringEngineProvider)
-      .buildForecast(spot, observation, tide);
+
+  final weatherRepository = ref.watch(weatherRepositoryProvider);
+  final tideRepository = ref.watch(tideRepositoryProvider);
+  final scoringEngine = ref.watch(scoringEngineProvider);
+
+  final observation = await weatherRepository.observationFor(spot);
+  final tide = await tideRepository.snapshotFor(spot);
+  final forecast = scoringEngine.buildForecast(spot, observation, tide);
+
   return SpotBriefing(
     spot: spot,
     observation: observation,

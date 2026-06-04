@@ -16,6 +16,13 @@ class AppStrings {
   String get vip => isZh ? 'VIP' : 'VIP';
   String get trial => isZh ? '免费试用 7 天' : 'Start 7-day free trial';
   String get weather => isZh ? '天气' : 'Weather';
+  String get loadingConditions => isZh ? '正在获取天气' : 'Loading conditions';
+  String get loadingConditionsDetail =>
+      isZh ? '正在根据钓点坐标更新实时天气。' : 'Updating live weather for this spot.';
+  String get conditionsUnavailable => isZh ? '天气暂不可用' : 'Conditions unavailable';
+  String get conditionsUnavailableDetail =>
+      isZh ? '实时天气请求失败，请稍后重试。' : 'Live weather could not be loaded. Try again shortly.';
+  String get retry => isZh ? '重试' : 'Retry';
   String get temperature => isZh ? '温度' : 'Temperature';
   String get windDirection => isZh ? '风向' : 'Wind';
   String get windLevel => isZh ? '风力' : 'Wind level';
