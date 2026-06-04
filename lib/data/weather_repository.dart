@@ -91,11 +91,16 @@ int _nearestRainChance(Object? currentTimeValue, Map<String, dynamic> hourly) {
   final currentTime = currentTimeValue is String
       ? DateTime.tryParse(currentTimeValue)
       : null;
-  if (currentTime == null) return _intValue(chances.first).clamp(0, 100);
+  if (currentTime == null) {
+    return _intValue(chances.first).clamp(0, 100).toInt();
+  }
 
   var nearestIndex = 0;
   var nearestDelta = Duration(days: 999);
-  for (var i = 0; i < times.length; i++) {
+  final sampleCount = times.length < chances.length
+      ? times.length
+      : chances.length;
+  for (var i = 0; i < sampleCount; i++) {
     final timeValue = times[i];
     if (timeValue is! String) continue;
     final time = DateTime.tryParse(timeValue);
@@ -107,7 +112,7 @@ int _nearestRainChance(Object? currentTimeValue, Map<String, dynamic> hourly) {
     }
   }
 
-  return _intValue(chances[nearestIndex]).clamp(0, 100);
+  return _intValue(chances[nearestIndex]).clamp(0, 100).toInt();
 }
 
 int _intValue(Object? value) {

@@ -30,7 +30,9 @@ final locationServiceProvider = Provider<LocationService>(
 );
 final locationEnabledProvider = StateProvider<bool>((ref) => false);
 final locationFocusRequestProvider = StateProvider<int>((ref) => 0);
-final deviceLocationProvider = FutureProvider.autoDispose<DeviceLocation>((ref) {
+final deviceLocationProvider = FutureProvider.autoDispose<DeviceLocation>((
+  ref,
+) {
   ref.watch(locationFocusRequestProvider);
   return ref.watch(locationServiceProvider).currentLocation();
 });

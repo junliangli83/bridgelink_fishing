@@ -8,6 +8,7 @@ import 'package:latlong2/latlong.dart' show LatLng;
 import '../../core/state/app_state.dart';
 import '../../data/mock_data.dart';
 import '../../data/models.dart';
+import '../../features/map/location_service.dart';
 import '../../l10n/app_strings.dart';
 import 'metric_tile.dart';
 
@@ -77,17 +78,95 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-class _FishingMap extends ConsumerWidget {
+class _FishingMap extends ConsumerStatefulWidget {
   const _FishingMap({required this.selectedSpot, required this.locale});
 
   final Spot? selectedSpot;
   final AppLocale locale;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_FishingMap> createState() => _FishingMapState();
+}
+
+class _FishingMapState extends ConsumerState<_FishingMap> {
+  final _mapController = MapController();
+  bool _mapReady = false;
+  LatLng? _pendingCenter;
+  double? _pendingZoom;
+
+  Future<void> _focusDeviceLocation() async {
+    ref.read(locationEnabledProvider.notifier).state = true;
+    final request = ref.read(locationFocusRequestProvider.notifier);
+    request.state = request.state + 1;
+
+    try {
+      final location = await ref.read(deviceLocationProvider.future);
+      if (!mounted) return;
+
+      ref.read(selectedSpotProvider.notifier).state = _spotFromDeviceLocation(
+        location,
+      );
+      _moveTo(
+        _toDomesticMapLatLng(location.latitude, location.longitude),
+        14.2,
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _locationErrorMessage(AppStrings(widget.locale), error),
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  void _moveTo(LatLng center, double zoom) {
+    if (!_mapReady) {
+      _pendingCenter = center;
+      _pendingZoom = zoom;
+      return;
+    }
+
+    _mapController.move(center, zoom);
+  }
+
+  void _onMapReady() {
+    _mapReady = true;
+    final pendingCenter = _pendingCenter;
+    final pendingZoom = _pendingZoom;
+    if (pendingCenter == null || pendingZoom == null) return;
+
+    _pendingCenter = null;
+    _pendingZoom = null;
+    _mapController.move(pendingCenter, pendingZoom);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = AppStrings(widget.locale);
+    final locationEnabled = ref.watch(locationEnabledProvider);
+    final locationAsync = locationEnabled
+        ? ref.watch(deviceLocationProvider)
+        : null;
+    final deviceLocation = locationAsync?.when<DeviceLocation?>(
+      data: (location) => location,
+      loading: () => null,
+      error: (error, stackTrace) => null,
+    );
+    final isLocating =
+        locationAsync?.when<bool>(
+          data: (location) => false,
+          loading: () => true,
+          error: (error, stackTrace) => false,
+        ) ??
+        false;
     final center = _toDomesticMapLatLng(
-      selectedSpot?.latitude ?? 24.50,
-      selectedSpot?.longitude ?? 118.15,
+      widget.selectedSpot?.latitude ?? 24.50,
+      widget.selectedSpot?.longitude ?? 118.15,
     );
 
     return Stack(
@@ -95,11 +174,13 @@ class _FishingMap extends ConsumerWidget {
         const Positioned.fill(child: _LocalWaterMap()),
         Positioned.fill(
           child: FlutterMap(
+            mapController: _mapController,
             options: MapOptions(
               initialCenter: center,
               initialZoom: 11.8,
               minZoom: 8,
               maxZoom: 16,
+              onMapReady: _onMapReady,
               interactionOptions: const InteractionOptions(
                 flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
               ),
@@ -127,21 +208,68 @@ class _FishingMap extends ConsumerWidget {
                       height: 92,
                       child: _SpotMarker(
                         spot: spot,
-                        locale: locale,
-                        selected: spot.id == selectedSpot?.id,
-                        onTap: () => ref
-                            .read(selectedSpotProvider.notifier)
-                            .state = spot,
+                        locale: widget.locale,
+                        selected: spot.id == widget.selectedSpot?.id,
+                        onTap: () =>
+                            ref.read(selectedSpotProvider.notifier).state =
+                                spot,
                       ),
+                    ),
+                  if (deviceLocation != null)
+                    Marker(
+                      point: _toDomesticMapLatLng(
+                        deviceLocation.latitude,
+                        deviceLocation.longitude,
+                      ),
+                      width: 58,
+                      height: 58,
+                      child: const _DeviceLocationMarker(),
                     ),
                 ],
               ),
             ],
           ),
         ),
+        Positioned(
+          top: MediaQuery.paddingOf(context).top + 122,
+          right: 16,
+          child: _LocateButton(
+            strings: strings,
+            loading: isLocating,
+            hasFix: deviceLocation != null,
+            onPressed: _focusDeviceLocation,
+          ),
+        ),
       ],
     );
   }
+}
+
+String _locationErrorMessage(AppStrings strings, Object error) {
+  if (error is LocationUnavailableException) {
+    return switch (error.message) {
+      'location-services-disabled' => strings.locationServicesDisabled,
+      'location-permission-denied' => strings.locationPermissionDenied,
+      'location-permission-denied-forever' =>
+        strings.locationPermissionDeniedForever,
+      _ => strings.locationUnavailableDetail,
+    };
+  }
+
+  return strings.locationUnavailableDetail;
+}
+
+Spot _spotFromDeviceLocation(DeviceLocation location) {
+  final lat = location.latitude.toStringAsFixed(5);
+  final lng = location.longitude.toStringAsFixed(5);
+  return Spot(
+    id: 'device-location-$lat-$lng',
+    nameZh: '当前位置',
+    nameEn: 'Current location',
+    latitude: location.latitude,
+    longitude: location.longitude,
+    source: 'device_location',
+  );
 }
 
 LatLng _toDomesticMapLatLng(double latitude, double longitude) {
@@ -184,8 +312,7 @@ double _transformLatitude(double x, double y) {
               20.0 * math.sin(2.0 * x * math.pi)) *
           2.0 /
           3.0 +
-      (20.0 * math.sin(y * math.pi) +
-              40.0 * math.sin(y / 3.0 * math.pi)) *
+      (20.0 * math.sin(y * math.pi) + 40.0 * math.sin(y / 3.0 * math.pi)) *
           2.0 /
           3.0 +
       (160.0 * math.sin(y / 12.0 * math.pi) +
@@ -205,8 +332,7 @@ double _transformLongitude(double x, double y) {
               20.0 * math.sin(2.0 * x * math.pi)) *
           2.0 /
           3.0 +
-      (20.0 * math.sin(x * math.pi) +
-              40.0 * math.sin(x / 3.0 * math.pi)) *
+      (20.0 * math.sin(x * math.pi) + 40.0 * math.sin(x / 3.0 * math.pi)) *
           2.0 /
           3.0 +
       (150.0 * math.sin(x / 12.0 * math.pi) +
@@ -420,6 +546,108 @@ class _SpotMarker extends StatelessWidget {
   }
 }
 
+class _DeviceLocationMarker extends StatelessWidget {
+  const _DeviceLocationMarker();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
+            width: 58,
+            height: 58,
+            decoration: const BoxDecoration(
+              color: Color(0x334C8EFF),
+              shape: BoxShape.circle,
+            ),
+          ),
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: const Color(0xFF2F6FED),
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 3),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x33000000),
+                  blurRadius: 14,
+                  offset: Offset(0, 6),
+                ),
+              ],
+            ),
+            child: const Icon(Icons.my_location, color: Colors.white, size: 15),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LocateButton extends StatelessWidget {
+  const _LocateButton({
+    required this.strings,
+    required this.loading,
+    required this.hasFix,
+    required this.onPressed,
+  });
+
+  final AppStrings strings;
+  final bool loading;
+  final bool hasFix;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = hasFix ? Colors.white : const Color(0xFF143C44);
+    final background = hasFix ? const Color(0xFF0E5B5A) : Colors.white;
+
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x22000000),
+            blurRadius: 18,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      child: FilledButton.icon(
+        onPressed: loading ? null : onPressed,
+        style: FilledButton.styleFrom(
+          backgroundColor: background,
+          disabledBackgroundColor: Colors.white,
+          foregroundColor: foreground,
+          disabledForegroundColor: const Color(0xFF143C44),
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
+        icon: SizedBox.square(
+          dimension: 20,
+          child: loading
+              ? const CircularProgressIndicator(
+                  strokeWidth: 2.4,
+                  color: Color(0xFF0E5B5A),
+                )
+              : Icon(hasFix ? Icons.my_location : Icons.near_me, size: 20),
+        ),
+        label: Text(
+          loading ? strings.locating : strings.locateMe,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
+      ),
+    );
+  }
+}
+
 class _TopBar extends ConsumerWidget {
   const _TopBar({required this.strings, required this.locale});
 
@@ -549,9 +777,9 @@ class _BriefingStatusSheet extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.primary.withValues(
-                    alpha: 0.12,
-                  ),
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.primary.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Icon(icon, color: Theme.of(context).colorScheme.primary),

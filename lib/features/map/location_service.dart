@@ -31,7 +31,9 @@ class LocationService {
       throw const LocationUnavailableException('location-permission-denied');
     }
     if (permission == LocationPermission.deniedForever) {
-      throw const LocationUnavailableException('location-permission-denied-forever');
+      throw const LocationUnavailableException(
+        'location-permission-denied-forever',
+      );
     }
 
     final position = await Geolocator.getCurrentPosition(
